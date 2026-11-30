@@ -149,6 +149,16 @@ class MainActivity : AppCompatActivity() {
         )
         header.addView(
             ImageButton(this).apply {
+                setImageResource(R.drawable.ic_dialpad)
+                imageTintList = ColorStateList.valueOf(onSurfaceVariant)
+                setBackgroundResource(selectableBorderlessRes())
+                contentDescription = "Dial pad"
+                setOnClickListener { startActivity(Intent(this@MainActivity, DialerActivity::class.java)) }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48))
+        )
+        header.addView(
+            ImageButton(this).apply {
                 setImageResource(R.drawable.ic_settings)
                 imageTintList = ColorStateList.valueOf(onSurfaceVariant)
                 setBackgroundResource(selectableBorderlessRes())

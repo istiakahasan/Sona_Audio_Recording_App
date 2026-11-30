@@ -184,6 +184,11 @@ class CallMonitorService : Service() {
     // ---- overlay ----------------------------------------------------------------------------
 
     private fun showOverlayIfAllowed() {
+        if (DialerRole.isDefault(this)) {
+            // Sona's own call screen has a Record button; the floating one would just sit on top of it.
+            Log.i(TAG, "Sona is the default phone app: using the in-call screen instead of the overlay.")
+            return
+        }
         val missing = AppPermissions.missingForCallRecording(this)
         if (missing.isNotEmpty()) {
             Log.w(TAG, "Call answered but overlay NOT shown, missing permission(s): ${missing.joinToString()}")

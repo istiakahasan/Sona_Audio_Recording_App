@@ -42,6 +42,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var callSwitch: MaterialSwitch
     private lateinit var permissionRows: LinearLayout
     private var updatingSwitch = false
+    private lateinit var dialerStatus: TextView
+    private lateinit var dialerButton: MaterialButton
+
+    private val roleLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
@@ -140,6 +145,39 @@ class SettingsActivity : AppCompatActivity() {
             cardParams()
         )
 
+        // Default phone app.
+        dialerStatus = label("", onSurface, 15f, bold = true)
+        dialerButton = MaterialButton(this).apply {
+            text = "Make Sona my phone app"
+            isAllCaps = false
+            setOnClickListener {
+                try {
+                    roleLauncher.launch(DialerRole.requestIntent(this@SettingsActivity))
+                } catch (e: Exception) {
+                    Log.w("SonaCall", "Cannot request the phone app role: $e")
+                    Toast.makeText(this@SettingsActivity, "This device cannot change the phone app.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        column.addView(
+            card(themeColor(M.attr.colorSurfaceVariant)).apply {
+                (getChildAt(0) as LinearLayout).apply {
+                    addView(label("Phone app", primary, 14f, bold = true))
+                    addView(dialerStatus.apply { setPadding(0, dp(4), 0, 0) })
+                    addView(
+                        label(
+                            "As the default phone app Sona shows the call screen and can switch to speaker when you " +
+                                "tap Record. It still cannot capture the call line: Android reserves that for the " +
+                                "system dialer. Recordings stay microphone only.",
+                            onSurfaceVariant, 13f
+                        ).apply { setPadding(0, dp(4), 0, dp(8)) }
+                    )
+                    addView(dialerButton)
+                }
+            },
+            cardParams()
+        )
+
         // Permission rows (rebuilt in refresh()).
         column.addView(
             label("Permissions", primary, 14f, bold = true).apply { setPadding(dp(8), dp(16), 0, dp(4)) }
@@ -192,6 +230,10 @@ class SettingsActivity : AppCompatActivity() {
             CallMonitorService.start(this) // e.g. READ_PHONE_STATE was just granted.
         }
 
+        val isDefault = DialerRole.isDefault(this)
+        dialerStatus.text = if (isDefault) "Sona is your default phone app" else "Sona is not your default phone app"
+        dialerButton.visibility = if (isDefault) View.GONE else View.VISIBLE
+
         permissionRows.removeAllViews()
         permissionRows.addView(
             permissionRow("Microphone", AppPermissions.hasMic(this)) {
@@ -201,6 +243,14 @@ class SettingsActivity : AppCompatActivity() {
         permissionRows.addView(
             permissionRow("Phone state (detect calls)", AppPermissions.hasPhoneState(this)) {
                 permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+            }
+        )
+        val canCall = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, Manifest.permission.CALL_PHONE
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        permissionRows.addView(
+            permissionRow("Make calls (dial pad)", canCall) {
+                permissionLauncher.launch(Manifest.permission.CALL_PHONE)
             }
         )
         permissionRows.addView(

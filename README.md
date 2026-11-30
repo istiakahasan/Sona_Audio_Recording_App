@@ -26,6 +26,25 @@ floating record button during phone calls.
 | Settings | Call-detection switch, permission status with Grant buttons, limitations notice |
 | Theme | Material 3, deep-blue primary, light and dark |
 
+## Default phone app mode
+
+Sona can also be set as the **default phone app** (Settings -> *Make Sona my phone app*). It then owns the
+call experience like a system dialer does:
+
+- **Dial pad** (`DialerActivity`), also the handler for `tel:` links and `ACTION_DIAL`.
+- **Call screen** (`InCallActivity`) driven by `SonaInCallService`: caller, status and duration, answer /
+  decline / end, mute, speaker, and **Record**. It shows over the lock screen for incoming calls.
+- **Record** switches the call to speakerphone for you, then records the microphone.
+
+**What this does not change:** the default phone app role does not unlock call-audio capture. `VOICE_CALL` /
+`CAPTURE_AUDIO_OUTPUT` stay reserved for privileged, system-signed apps (the stock dialer is one). Recordings
+are still microphone only, tagged `call_mic_only_*.wav`, and capture the other person only through the speaker.
+To record the real call line, Sona would have to be installed as a privileged system app (rooted phone or
+custom ROM), which a normal APK cannot do.
+
+When Sona is the default phone app the floating overlay is not used, because the call screen has its own
+Record button.
+
 ## How it works (overview)
 
 ```mermaid
@@ -61,6 +80,11 @@ Sona_Audio_Recording_App/
 │       ├── java/com/sona/audiorecorder/
 │       │   ├── MainActivity.kt          main screen (record button, timer, file list)
 │       │   ├── SettingsActivity.kt      call-detection switch, permissions, limitations notice
+│       │   ├── DialerActivity.kt        dial pad, handles tel: / ACTION_DIAL
+│       │   ├── InCallActivity.kt        call screen (answer, end, mute, speaker, record)
+│       │   ├── SonaInCallService.kt     InCallService: receives calls when Sona is the default phone app
+│       │   ├── CallManager.kt           live calls + audio route for the call screen
+│       │   ├── DialerRole.kt            default-phone-app check and request
 │       │   ├── RecordingService.kt      microphone foreground service, notification, MediaStore output
 │       │   ├── WavRecorder.kt           AudioRecord capture thread + WAV header writer
 │       │   ├── CallMonitorService.kt    phoneCall foreground service, call-state listener
@@ -99,6 +123,8 @@ Logcat under the tag `SonaCall`.
 | `READ_PHONE_STATE` | Detect call state (idle / ringing / off-hook) | Runtime dialog |
 | `SYSTEM_ALERT_WINDOW` | Draw the floating button over the call screen | System settings screen (`ACTION_MANAGE_OVERLAY_PERMISSION`) |
 | `POST_NOTIFICATIONS` | Show foreground-service notifications (Android 13+) | Runtime dialog |
+| `CALL_PHONE` | Place calls from the dial pad | Runtime dialog |
+| `USE_FULL_SCREEN_INTENT` | Show the incoming-call screen over the lock screen | Install time |
 | `FOREGROUND_SERVICE` | Run foreground services | Install time |
 | `FOREGROUND_SERVICE_MICROPHONE` | `microphone` service type (Android 14+) | Install time |
 | `FOREGROUND_SERVICE_PHONE_CALL` | `phoneCall` service type (Android 14+) | Install time |

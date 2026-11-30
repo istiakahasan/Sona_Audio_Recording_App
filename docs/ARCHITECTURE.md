@@ -202,3 +202,29 @@ flowchart LR
     B --> AR[(Artifact<br/>sona-audio-recorder-debug)]
     B --> RL[(Pre-release<br/>app-debug.apk, on push only)]
 ```
+
+## 9. Default phone app mode
+
+When the user makes Sona the default phone app (`RoleManager.ROLE_DIALER`), the system binds
+`SonaInCallService` for every call and Sona draws the call UI.
+
+```mermaid
+flowchart LR
+    SYS[Android Telecom] -- bind, onCallAdded --> ICS[SonaInCallService]
+    ICS -- add / remove --> CM[CallManager]
+    ICS -- ringing: full-screen notification<br/>otherwise: start activity --> ICA[InCallActivity]
+    CM -- listener --> ICA
+    ICA -- answer / reject / disconnect --> CALL[(telecom Call)]
+    ICA -- mute / speaker --> ICS
+    ICA -- Record: speaker on, then start --> RS[RecordingService<br/>MIC source]
+    DA[DialerActivity<br/>dial pad, tel: links] -- placeCall --> SYS
+    ICS -- last call removed --> RS
+```
+
+- Needs: an activity for `ACTION_DIAL` with `tel:` (`DialerActivity`) and an `InCallService` declaring
+  `IN_CALL_SERVICE_UI` (`SonaInCallService`). Without both the system will not offer Sona as a phone app.
+- Incoming calls use a full-screen-intent notification; the system plays the ringtone
+  (`IN_CALL_SERVICE_RINGING=false`).
+- **Limit:** this gives control of the call UI and audio route only. Call-audio capture still requires a
+  privileged system app, so recording stays microphone only and the other party is heard only via speaker.
+- `CallMonitorService` skips the floating overlay when Sona is the default phone app.

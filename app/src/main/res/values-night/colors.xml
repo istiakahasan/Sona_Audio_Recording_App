@@ -11,4 +11,6 @@
     <color name="sona_recording">#FF6B6B</color>
     <color name="sona_warning_container">#3B2E10</color>
     <color name="sona_on_warning_container">#FFE2A8</color>
+    <color name="sona_answer">#43A047</color>
+    <color name="white_text">#FFFFFF</color>
 </resources>
