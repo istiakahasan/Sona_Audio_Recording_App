@@ -4,16 +4,19 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import java.io.File
+import android.os.ParcelFileDescriptor
+import java.io.FileOutputStream
 import java.io.IOException
-import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 
 /**
- * Captures raw PCM with [AudioRecord] on a dedicated background thread and writes a playable .wav.
+ * Captures raw PCM with [AudioRecord] on a dedicated background thread and writes a playable .wav
+ * into [output] (a MediaStore entry on Android 10+, a plain file on older versions).
+ * The descriptor is closed by the recorder when recording ends.
  *
  * Callers MUST hold RECORD_AUDIO before calling [start].
  */
-class WavRecorder(private val outputFile: File) {
+class WavRecorder(private val output: ParcelFileDescriptor) {
 
     companion object {
         private const val SAMPLE_RATE = 44_100 // Guaranteed to work on all devices.
@@ -73,15 +76,17 @@ class WavRecorder(private val outputFile: File) {
         val buffer = ByteArray(bufferSize)
         var totalBytes = 0L
         try {
-            RandomAccessFile(outputFile, "rw").use { file ->
-                file.setLength(0)
+            // A FileChannel on the descriptor lets us seek back and rewrite the header,
+            // which a plain MediaStore OutputStream would not allow.
+            FileOutputStream(output.fileDescriptor).channel.use { ch ->
+                ch.truncate(0)
                 // Placeholder header: sizes are unknown until recording ends.
-                file.write(ByteArray(WAV_HEADER_SIZE))
+                ch.write(ByteBuffer.wrap(ByteArray(WAV_HEADER_SIZE)))
 
                 while (recording) {
                     val read = record.read(buffer, 0, buffer.size)
                     if (read > 0) {
-                        file.write(buffer, 0, read)
+                        ch.write(ByteBuffer.wrap(buffer, 0, read))
                         totalBytes += read
                     } else if (read < 0) {
                         break // Error (e.g. ERROR_DEAD_OBJECT): stop and keep what we have.
@@ -89,8 +94,8 @@ class WavRecorder(private val outputFile: File) {
                 }
 
                 // Now the data length is known: go back and write the real header.
-                file.seek(0)
-                file.write(buildWavHeader(totalBytes))
+                ch.position(0)
+                ch.write(ByteBuffer.wrap(buildWavHeader(totalBytes)))
             }
         } catch (e: IOException) {
             e.printStackTrace()
@@ -98,6 +103,7 @@ class WavRecorder(private val outputFile: File) {
             recording = false
             try { record.stop() } catch (_: IllegalStateException) {}
             record.release()
+            try { output.close() } catch (_: IOException) {}
         }
     }
 

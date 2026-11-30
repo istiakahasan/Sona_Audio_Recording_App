@@ -6,8 +6,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import java.io.IOException
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
@@ -44,6 +51,7 @@ class RecordingService : Service() {
     }
 
     private var recorder: WavRecorder? = null
+    private var pendingUri: Uri? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,20 +85,52 @@ class RecordingService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         )
 
-        val dir = getExternalFilesDir(null) ?: filesDir
         val name = "rec_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".wav"
-        val file = File(dir, name)
         try {
-            recorder = WavRecorder(file).also { it.start() }
+            recorder = WavRecorder(openOutput(name)).also { it.start() }
         } catch (e: Exception) {
             e.printStackTrace()
             stopRecording()
         }
     }
 
+    /**
+     * Android 10+: insert into MediaStore under Music/RecordingApp (no storage permission needed).
+     * Android 8-9 has no scoped storage, so fall back to the app's own Music folder.
+     */
+    private fun openOutput(name: String): ParcelFileDescriptor {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, name)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/RecordingApp")
+                // Hidden from other apps until the WAV header is finalized.
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("MediaStore insert failed")
+            pendingUri = uri
+            return contentResolver.openFileDescriptor(uri, "rw")
+                ?: throw IOException("Cannot open MediaStore file")
+        }
+        val dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: filesDir
+        return ParcelFileDescriptor.open(
+            File(dir, name),
+            ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or
+                ParcelFileDescriptor.MODE_TRUNCATE
+        )
+    }
+
     private fun stopRecording() {
-        recorder?.stop()
+        recorder?.stop() // Joins the writer thread, so the header is final after this line.
         recorder = null
+        pendingUri?.let { uri ->
+            // Publish the finished file so it shows up in file managers and music apps.
+            contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.Audio.Media.IS_PENDING, 0)
+            }, null, null)
+            pendingUri = null
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

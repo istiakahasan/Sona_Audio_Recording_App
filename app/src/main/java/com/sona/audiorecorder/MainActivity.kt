@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
+    private lateinit var button: Button
     private var recording = false
 
     // Permissions are requested in one batch, but we only start the service after the result
@@ -34,18 +35,17 @@ class MainActivity : AppCompatActivity() {
 
         // Simple programmatic UI keeps the project free of layout/resource files.
         status = TextView(this).apply { text = "Idle"; textSize = 18f }
-        val button = Button(this).apply { text = "Start" }
+        button = Button(this).apply { text = "Start Recording" }
         button.setOnClickListener {
             if (recording) {
                 RecordingService.stop(this)
                 recording = false
-                button.text = "Start"
-                status.text = "Saved. Idle"
+                button.text = "Start Recording"
+                status.text = "Saved to Music/RecordingApp"
             } else {
-                requestPermissionsThenStart()
                 // UI state is updated in beginRecording() once permissions are confirmed.
+                requestPermissionsThenStart()
             }
-            updateButton(button)
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -53,10 +53,6 @@ class MainActivity : AppCompatActivity() {
             addView(status)
             addView(button)
         })
-    }
-
-    private fun updateButton(button: Button) {
-        button.text = if (recording) "Stop" else "Start"
     }
 
     private fun hasMicPermission() =
@@ -78,7 +74,6 @@ class MainActivity : AppCompatActivity() {
         RecordingService.start(this)
         recording = true
         status.text = "Recording…"
-        (findViewById<LinearLayout>(android.R.id.content).getChildAt(0) as? LinearLayout)
-            ?.let { (it.getChildAt(1) as? Button)?.text = "Stop" }
+        button.text = "Stop Recording"
     }
 }
