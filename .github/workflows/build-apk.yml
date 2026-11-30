@@ -21,10 +21,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # No Gradle wrapper is committed, so install Gradle 8.14.8 (required by AGP 8.13).
+      # No Gradle wrapper is committed, so install Gradle 9.9.3 (required by AGP 9.5).
       - uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "8.14.8"
+          gradle-version: "9.9.3"
 
       # The debug build is signed automatically with the debug key, so it installs directly.
       - name: Build debug APK
