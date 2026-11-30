@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Deep blue brand palette (light). Night overrides live in values-night/colors.xml. -->
+    <color name="sona_primary">#0B3D91</color>
+    <color name="sona_on_primary">#FFFFFF</color>
+    <color name="sona_primary_container">#D9E2FF</color>
+    <color name="sona_on_primary_container">#001945</color>
+    <color name="sona_surface">#F7F9FC</color>
+    <color name="sona_on_surface">#1A1C20</color>
+    <color name="sona_surface_variant">#E3E8F2</color>
+    <color name="sona_on_surface_variant">#44474F</color>
+    <color name="sona_recording">#D32F2F</color>
+    <color name="sona_warning_container">#FFF1D6</color>
+    <color name="sona_on_warning_container">#4A3000</color>
+</resources>

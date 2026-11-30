@@ -36,12 +36,21 @@ class RecordingService : Service() {
         const val ACTION_START = "com.sona.audiorecorder.START"
         const val ACTION_STOP = "com.sona.audiorecorder.STOP"
         private const val CHANNEL_ID = "recording"
+        private const val EXTRA_CALL_MIC_ONLY = "call_mic_only"
         private const val NOTIFICATION_ID = 1
 
-        fun start(context: Context) {
+        /**
+         * @param callMicOnly true when started from the in-call overlay. The audio source is still
+         * MIC (Android 10+ blocks VOICE_CALL for third-party apps), so such files are labelled
+         * "mic only" and must never be described as containing both sides of the call.
+         */
+        fun start(context: Context, callMicOnly: Boolean = false) {
             // startForegroundService: we must call startForeground() within ~5s of this.
             ContextCompat.startForegroundService(
-                context, Intent(context, RecordingService::class.java).setAction(ACTION_START)
+                context,
+                Intent(context, RecordingService::class.java)
+                    .setAction(ACTION_START)
+                    .putExtra(EXTRA_CALL_MIC_ONLY, callMicOnly)
             )
         }
 
@@ -61,13 +70,13 @@ class RecordingService : Service() {
                 stopRecording()
                 return START_NOT_STICKY
             }
-            else -> startRecording()
+            else -> startRecording(intent?.getBooleanExtra(EXTRA_CALL_MIC_ONLY, false) == true)
         }
         // START_STICKY: ask the system to recreate the service if it is ever killed.
         return START_STICKY
     }
 
-    private fun startRecording() {
+    private fun startRecording(callMicOnly: Boolean) {
         if (recorder?.isRecording == true) return
 
         // Android 14+ throws SecurityException if the microphone type is used without
@@ -81,13 +90,18 @@ class RecordingService : Service() {
 
         createChannel()
         ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, buildNotification(),
+            this, NOTIFICATION_ID, buildNotification(callMicOnly),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         )
 
-        val name = "rec_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".wav"
+        // "call_mic_only_" makes it obvious in a file manager that this is NOT a two-sided call recording.
+        val prefix = if (callMicOnly) "call_mic_only_" else "rec_"
+        val name = prefix + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".wav"
         try {
             recorder = WavRecorder(openOutput(name)).also { it.start() }
+            RecordingState.set(
+                if (callMicOnly) RecordingState.Mode.CALL_MIC_ONLY else RecordingState.Mode.MANUAL
+            )
         } catch (e: Exception) {
             e.printStackTrace()
             stopRecording()
@@ -132,12 +146,14 @@ class RecordingService : Service() {
             pendingUri = null
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        RecordingState.set(RecordingState.Mode.NONE) // After the file is published, so UIs can list it.
         stopSelf()
     }
 
     override fun onDestroy() {
         recorder?.stop() // Make sure the WAV header is finalized even on unexpected teardown.
         recorder = null
+        RecordingState.set(RecordingState.Mode.NONE)
         super.onDestroy()
     }
 
@@ -147,7 +163,7 @@ class RecordingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(callMicOnly: Boolean): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -158,7 +174,10 @@ class RecordingService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Recording audio")
-            .setContentText("Tap to open, or stop below")
+            .setContentText(
+                if (callMicOnly) "Microphone only - other side is captured only via speakerphone"
+                else "Tap to open, or stop below"
+            )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(open)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stop)

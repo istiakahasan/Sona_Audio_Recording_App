@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sona_primary">#ADC6FF</color>
+    <color name="sona_on_primary">#002E69</color>
+    <color name="sona_primary_container">#0B3D91</color>
+    <color name="sona_on_primary_container">#D9E2FF</color>
+    <color name="sona_surface">#111318</color>
+    <color name="sona_on_surface">#E2E2E9</color>
+    <color name="sona_surface_variant">#1E2430</color>
+    <color name="sona_on_surface_variant">#C4C6D0</color>
+    <color name="sona_recording">#FF6B6B</color>
+    <color name="sona_warning_container">#3B2E10</color>
+    <color name="sona_on_warning_container">#FFE2A8</color>
+</resources>

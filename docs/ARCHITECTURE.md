@@ -90,3 +90,20 @@ Workflow: develop on `feature` → open a pull request from `feature` into `main
 4. When work is ready, open a pull request from `feature` into `main`.
 5. The pull request is reviewed, then merged into `main`.
 6. After merge, `feature` is synced with `main` before the next round of work.
+
+## Call detection and overlay
+
+```
+SettingsActivity --switch--> CallMonitorService --OFFHOOK--> OverlayButton --tap--> RecordingService
+                              (phoneCall FGS,                 (WindowManager)        (mic FGS, MIC source)
+                               TelephonyCallback)                    ^
+                                                                     └── RecordingState (ring colour, timer, UI)
+```
+
+- **Limit:** MIC source only. `VOICE_CALL` is unavailable to third-party apps on Android 10+, so the other
+  party is captured only acoustically via speakerphone. Call files are `call_mic_only_*.wav`.
+- `CallMonitorService` re-checks `RECORD_AUDIO`, `READ_PHONE_STATE` and overlay permission before showing
+  the button and again on every tap; missing permission => no button, no recording, a Logcat warning.
+- The microphone service is started from the overlay tap. A visible overlay window is one of the
+  background-start exemptions on Android 12+, which is why this works while the dialer is in front.
+- `RecordingState` is the single source of truth read by the main screen, timer and overlay ring.

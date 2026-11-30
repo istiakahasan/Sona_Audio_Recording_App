@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3, deep-blue primary, soft surfaces. Colours switch automatically in night mode. -->
+    <style name="Theme.Sona" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/sona_primary</item>
+        <item name="colorOnPrimary">@color/sona_on_primary</item>
+        <item name="colorPrimaryContainer">@color/sona_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/sona_on_primary_container</item>
+        <item name="colorSurface">@color/sona_surface</item>
+        <item name="colorOnSurface">@color/sona_on_surface</item>
+        <item name="colorSurfaceVariant">@color/sona_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/sona_on_surface_variant</item>
+        <item name="android:colorBackground">@color/sona_surface</item>
+    </style>
+</resources>

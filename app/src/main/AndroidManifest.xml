@@ -15,16 +15,32 @@
     <!-- Android 13+ (API 33): runtime permission to show the persistent recording notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Call detection: lets us observe call state (idle / ringing / off-hook). Runtime permission. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <!-- "Display over other apps": needed for the floating record button. Granted by the user in
+         system settings (Settings.ACTION_MANAGE_OVERLAY_PERMISSION), never by a runtime dialog. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- Android 14+: foregroundServiceType="phoneCall" needs this permission AND either
+         MANAGE_OWN_CALLS or default-dialer status. MANAGE_OWN_CALLS is a normal (install-time)
+         permission, declared only to satisfy that prerequisite; the app does not place calls. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="true" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <application
         android:allowBackup="true"
         android:icon="@android:drawable/ic_btn_speak_now"
         android:label="Sona Audio Recorder"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
+        android:theme="@style/Theme.Sona">
 
         <activity
             android:name=".MainActivity"
@@ -34,6 +50,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <!-- Watches call state and shows the floating record button. NOTE: microphone-only
+             recording, see the reality check in CallMonitorService. -->
+        <service
+            android:name=".CallMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall" />
 
         <!-- foregroundServiceType="microphone" tells Android 14+ this service legitimately
              captures audio in the background, which keeps the process alive and keeps
