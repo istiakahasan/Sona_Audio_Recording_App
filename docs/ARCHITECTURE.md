@@ -1,5 +1,17 @@
 # Architecture
 
+## Layered Overview
+
+```
+UI layer        MainActivity          permissions, Start/Stop Recording button
+Service layer   RecordingService      foreground service, notification, MediaStore output
+Capture layer   WavRecorder           AudioRecord thread, WAV header
+Android         AudioRecord, MediaStore, NotificationManager
+```
+
+Each layer only talks to the one below it: the activity never touches `AudioRecord`, and the
+recorder knows nothing about notifications or permissions.
+
 ## Components
 
 ```
@@ -35,6 +47,40 @@ MainActivity ──(start/stop intents)──> RecordingService ──owns──
 | `AudioRecord` instead of `MediaRecorder` | Raw PCM control and a clear path to WAV |
 | Header rewritten on stop | Sizes are unknown until recording ends |
 | Programmatic UI | No layout resources needed for a single screen |
+
+## Key Design Decisions
+
+### Why a foreground service instead of WorkManager?
+
+WorkManager is not suited for scenarios that need to continuously hold the microphone. Its design goal is "guarantee eventual completion," not "continuous real-time capture." A foreground service is the only legitimate path Android provides for "continuing microphone capture from the background."
+
+### Why does permission ordering matter?
+
+Starting with Android 14, the system checks the runtime permission corresponding to the foreground service type when `startForeground()` is called. If `RECORD_AUDIO` has not been granted, creating a `microphone`-type foreground service throws an exception. Therefore `MainActivity` must confirm the permission is granted before starting the Service.
+
+### Why AudioRecord instead of MediaRecorder?
+
+`AudioRecord` provides raw PCM data, which makes future extensions easier (noise reduction, format conversion, real-time analysis). `MediaRecorder` is simpler but more of a black box. Writing a WAV header takes only a few dozen lines and gives you a fully controllable audio pipeline.
+
+### Data Flow
+
+1. User taps "Start Recording"
+2. `MainActivity` checks/requests `RECORD_AUDIO` (and `POST_NOTIFICATIONS` on Android 13+)
+3. Permission granted → `startForegroundService()`
+4. `RecordingService.onStartCommand()` re-checks `RECORD_AUDIO` and creates the notification channel
+5. `ServiceCompat.startForeground()` is called with `FOREGROUND_SERVICE_TYPE_MICROPHONE`
+6. The service opens the output (MediaStore entry on Android 10+) and calls `WavRecorder.start()`
+7. The recording thread loops `audioRecord.read()` → writes to the file through a `FileChannel`
+8. User taps "Stop Recording" → service receives the stop action → `WavRecorder.stop()` → WAV header finalized → MediaStore entry published → `stopSelf()`
+
+## Branching Model
+
+The project follows a two-branch model:
+
+- `main` — stable, releasable. Never committed to directly.
+- `feature` — cut from `main`, holds all in-progress development.
+
+Workflow: develop on `feature` → open a pull request from `feature` into `main` → review → merge into `main` → sync `feature` back with `main`.
 
 ## Branching and Contribution Workflow
 

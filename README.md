@@ -1,18 +1,43 @@
-# Sona Audio Recorder
+# Background Audio Recorder
 
-An Android app (Kotlin, minSdk 26, targetSdk 35) that records microphone audio to `.wav`
-and keeps recording when the app is in the background or the screen is off.
+An Android app that keeps recording audio even when the screen is locked or the app is in the background.
 
-## How background recording survives
+## Why This App Is Not Killed by the System
 
-- `RecordingService` is a **foreground service** with `foregroundServiceType="microphone"`.
-  The persistent notification and the service type tell Android the work is user-visible,
-  so the process is not killed and microphone access stays allowed in the background.
-- `RECORD_AUDIO` is granted **before** `ServiceCompat.startForeground()` is called.
-  Android 14+ throws a `SecurityException` otherwise.
-- `onStartCommand` returns `START_STICKY` so the system recreates the service if it is ever killed.
-- Audio is captured with `AudioRecord` on a dedicated thread and written as 16-bit mono PCM
-  with a 44-byte WAV header, so files play directly.
+Android places strict limits on background microphone access. A normal background app cannot keep recording after a short period. This app uses a **`microphone`-type foreground service**, which is the officially supported Android mechanism for "recording tools."
+
+Key configuration:
+
+- Declares `android:foregroundServiceType="microphone"` in `AndroidManifest.xml`
+- Declares permission `FOREGROUND_SERVICE_MICROPHONE`
+- Requests `RECORD_AUDIO` permission **before** calling `startForeground()`
+- Returns `START_STICKY` so the system prioritizes keeping the service alive under memory pressure
+
+## Project Structure
+
+```
+app/
+  build.gradle.kts
+  src/main/AndroidManifest.xml
+  src/main/java/com/sona/audiorecorder/
+    MainActivity.kt        permission flow + Start/Stop Recording UI
+    RecordingService.kt    foreground service, notification, MediaStore output
+    WavRecorder.kt         AudioRecord capture + WAV header writer
+docs/
+  ARCHITECTURE.md         components and key decisions
+  USAGE.md                run steps and troubleshooting
+```
+
+Audio is captured with `AudioRecord` as 16-bit mono PCM (44.1 kHz) and saved as `.wav`
+under `Music/RecordingApp/` (via MediaStore on Android 10+).
+
+## Build
+
+```bash
+./gradlew assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/`.
 
 ## Permissions
 
@@ -23,20 +48,7 @@ and keeps recording when the app is in the background or the screen is off.
 | `FOREGROUND_SERVICE_MICROPHONE` | Required for the microphone service type on Android 14+ |
 | `POST_NOTIFICATIONS` | Show the recording notification on Android 13+ |
 
-## Project layout
-
-```
-app/
-  build.gradle.kts
-  src/main/AndroidManifest.xml
-  src/main/java/com/sona/audiorecorder/
-    MainActivity.kt        permission flow + Start/Stop UI
-    RecordingService.kt    foreground service + notification
-    WavRecorder.kt         AudioRecord capture + WAV writer
-docs/ARCHITECTURE.md
-```
-
-Recordings are saved to the app's external files directory as `rec_yyyyMMdd_HHmmss.wav`.
+See [docs/USAGE.md](docs/USAGE.md) for run steps and troubleshooting.
 
 ## Branching and Contribution Workflow
 
