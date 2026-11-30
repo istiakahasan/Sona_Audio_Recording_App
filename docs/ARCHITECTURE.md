@@ -1,109 +1,204 @@
 # Architecture
 
-## Layered Overview
+Diagrams use [Mermaid](https://mermaid.js.org/), which GitHub renders automatically.
+
+## 1. Layers
 
 ```
-UI layer        MainActivity          permissions, Start/Stop Recording button
-Service layer   RecordingService      foreground service, notification, MediaStore output
-Capture layer   WavRecorder           AudioRecord thread, WAV header
-Android         AudioRecord, MediaStore, NotificationManager
+UI layer        MainActivity, SettingsActivity, OverlayButton
+State layer     RecordingState, AppPermissions
+Service layer   RecordingService (microphone), CallMonitorService (phoneCall)
+Capture layer   WavRecorder
+Android         AudioRecord, MediaStore, WindowManager, TelephonyManager, NotificationManager
 ```
 
-Each layer only talks to the one below it: the activity never touches `AudioRecord`, and the
-recorder knows nothing about notifications or permissions.
+The UI never touches `AudioRecord`. The recorder knows nothing about notifications, permissions or calls.
 
-## Components
+## 2. Component map
 
+```mermaid
+flowchart TB
+    subgraph UI["UI layer"]
+        MA[MainActivity]
+        SA[SettingsActivity]
+        OB[OverlayButton]
+    end
+
+    subgraph STATE["Shared state"]
+        RST{{RecordingState<br/>NONE / MANUAL / CALL_MIC_ONLY}}
+        AP[AppPermissions<br/>checks + preference]
+    end
+
+    subgraph SVC["Services"]
+        CMS[CallMonitorService<br/>type: phoneCall]
+        RS[RecordingService<br/>type: microphone]
+    end
+
+    subgraph CAP["Capture"]
+        WR[WavRecorder<br/>AudioRecord thread]
+    end
+
+    subgraph OS["Android"]
+        TM[TelephonyManager]
+        WM[WindowManager]
+        MS[(MediaStore<br/>Music/RecordingApp)]
+    end
+
+    MA -- start / stop --> RS
+    SA -- enable / disable --> CMS
+    MA -. resumes if enabled .-> CMS
+    TM -- call state --> CMS
+    CMS -- show / hide --> OB
+    OB --> WM
+    OB -- tap --> CMS
+    CMS -- start / stop --> RS
+    RS --> WR
+    WR --> MS
+    RS -- set mode --> RST
+    RST -- listener --> MA
+    RST -- listener --> OB
+    AP -. checked by .-> CMS
+    AP -. checked by .-> MA
+    AP -. shown in .-> SA
+    MS -- RecordingsRepository --> MA
 ```
-MainActivity ──(start/stop intents)──> RecordingService ──owns──> WavRecorder
-     │                                        │                        │
- permission flow                    foreground + notification     AudioRecord thread
+
+## 3. Call flow
+
+What happens from "call goes off-hook" to "file saved".
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Tel as TelephonyManager
+    participant CMS as CallMonitorService
+    participant OB as OverlayButton
+    participant RS as RecordingService
+    participant WR as WavRecorder
+    participant MS as MediaStore
+
+    User->>CMS: Settings: enable call detection
+    CMS->>Tel: register call-state callback
+    Tel-->>CMS: OFFHOOK
+    CMS->>CMS: all 3 permissions granted?
+    alt a permission is missing
+        CMS-->>CMS: Log warning, no overlay
+    else all granted
+        CMS->>OB: show()
+        User->>OB: tap
+        CMS->>CMS: re-check permissions
+        opt speakerphone looks off
+            CMS-->>User: Toast "Enable speakerphone to capture the other person's voice."
+        end
+        CMS->>RS: start(callMicOnly = true)
+        RS->>WR: start (MIC source)
+        RS-->>OB: RecordingState = CALL_MIC_ONLY (red ring)
+        WR->>MS: write call_mic_only_*.wav
+    end
+    Tel-->>CMS: IDLE (call ended)
+    CMS->>OB: hide()
+    CMS->>RS: stop()
+    RS->>WR: stop, finalise WAV header
+    RS->>MS: IS_PENDING = 0 (file visible)
+    RS-->>CMS: RecordingState = NONE
 ```
+
+## 4. Recording state
+
+```mermaid
+stateDiagram-v2
+    [*] --> NONE
+    NONE --> MANUAL: record button (MainActivity)
+    NONE --> CALL_MIC_ONLY: overlay tap during a call
+    MANUAL --> NONE: stop button
+    CALL_MIC_ONLY --> NONE: overlay tap again
+    CALL_MIC_ONLY --> NONE: call ends (IDLE)
+    NONE --> NONE: start fails or permission missing
+```
+
+`RecordingState` is set by `RecordingService` only: to a recording mode once the recorder is running, and
+back to `NONE` after the file has been published. The main screen, timer and overlay ring all read it.
+
+## 5. Permission gate for the in-call button
+
+```mermaid
+flowchart TD
+    A[Call goes OFFHOOK] --> B{RECORD_AUDIO<br/>granted?}
+    B -- no --> X[No overlay, no recording<br/>Logcat: SonaCall warning]
+    B -- yes --> C{READ_PHONE_STATE<br/>granted?}
+    C -- no --> X
+    C -- yes --> D{Display over other apps<br/>granted?}
+    D -- no --> X
+    D -- yes --> E[Show floating button]
+    E --> F[User taps]
+    F --> G{Re-check all three}
+    G -- missing --> X
+    G -- ok --> H{Speakerphone on?}
+    H -- no --> I[Toast warning, then record own voice only]
+    H -- yes --> J[Record via mic]
+    I --> K[call_mic_only_*.wav]
+    J --> K
+```
+
+## 6. Components
 
 ### MainActivity
-- Requests `RECORD_AUDIO` (and `POST_NOTIFICATIONS` on Android 13+) when the user taps Start.
-- Starts the service **only after** the microphone permission is confirmed granted.
-  Denied notification permission does not block recording; it only hides the notification.
+- Large circular record button, timer (updates twice a second), list of recordings, settings icon.
+- Driven entirely by `RecordingState`, so it also reflects recordings started from the overlay.
+- Requests `RECORD_AUDIO` (and `POST_NOTIFICATIONS` on Android 13+) and starts the service **only after** the microphone permission is confirmed.
+- On resume, restarts `CallMonitorService` if call detection is switched on. The activity is visible then, which is what allows starting a foreground service.
 
-### RecordingService
-- Declared with `foregroundServiceType="microphone"` and `exported="false"`.
-- Re-checks `RECORD_AUDIO`, then calls `ServiceCompat.startForeground()` with
-  `FOREGROUND_SERVICE_TYPE_MICROPHONE` within the five-second window after `startForegroundService()`.
-- Returns `START_STICKY` from `onStartCommand`.
-- Notification is ongoing, low importance, with Open and Stop actions.
+### SettingsActivity
+- Call-detection switch, permission rows with Grant buttons, and the "Speaker required for call recording" notice.
+- Runtime permissions use the Activity Result API. "Display over other apps" opens `Settings.ACTION_MANAGE_OVERLAY_PERMISSION`; the screen refreshes on resume.
+
+### RecordingService (foreground, type `microphone`)
+- Re-checks `RECORD_AUDIO`, then calls `startForeground()` within five seconds of `startForegroundService()`.
+- Chooses the file prefix: `rec_` (manual) or `call_mic_only_` (from the overlay).
+- Android 10+: inserts into MediaStore with `IS_PENDING=1` and clears it after the WAV header is final. Android 8-9: writes to the app's Music folder.
+- Notification has Open and Stop actions; for call recordings it says "microphone only".
 
 ### WavRecorder
-- `AudioRecord`, 44.1 kHz, mono, 16-bit PCM, buffer of twice the minimum size to avoid overruns.
-- A dedicated thread runs the blocking `read()` loop; the main thread is never blocked.
-- A 44-byte placeholder header is written first. When recording stops, the real data length is
-  known, so the header is rewritten at offset 0 and the file is directly playable.
+- `AudioRecord`, `MIC` source, 44.1 kHz, mono, 16-bit PCM, buffer twice the minimum size.
+- A dedicated thread runs the blocking `read()` loop. A 44-byte placeholder header is written first and rewritten at offset 0 when recording stops, so the file plays directly.
 
-## Key decisions
+### CallMonitorService (foreground, type `phoneCall`)
+- Listens for call state with `TelephonyCallback` (Android 12+) or `PhoneStateListener` (earlier).
+- `OFFHOOK`: show the overlay if all permissions are granted. `IDLE`: hide it and stop a recording that came from the overlay.
+- Best-effort speakerphone check via `AudioManager`.
+- If `startForeground()` is refused (for example Android 14+ without the phoneCall prerequisites) it logs the error and stops.
+
+### OverlayButton
+- `WindowManager` view of type `TYPE_APPLICATION_OVERLAY`, flags `FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL`, so it never steals focus or touches from the dialer.
+- 56 dp circle, semi-transparent dark fill, white mic icon, thin red ring while recording.
+- Starts at the right edge about 30% down, and can be dragged. A tap below the touch-slop distance counts as a click.
+
+### RecordingState / AppPermissions / RecordingsRepository
+- `RecordingState`: process-wide mode and start time, with main-thread listeners.
+- `AppPermissions`: permission checks, the list of what is missing for call recording, and the saved on/off preference.
+- `RecordingsRepository`: queries MediaStore (or the app folder on Android 8-9) for saved files. Duration is computed from file size, which is exact for this WAV format.
+
+## 7. Design decisions
 
 | Decision | Reason |
 |---|---|
-| Foreground service, microphone type | Keeps the app alive and mic access allowed in the background |
-| Permission check before `startForeground()` | Enforced on Android 14+ |
-| `AudioRecord` instead of `MediaRecorder` | Raw PCM control and a clear path to WAV |
-| Header rewritten on stop | Sizes are unknown until recording ends |
-| Programmatic UI | No layout resources needed for a single screen |
+| `MIC` audio source only | `VOICE_CALL` is blocked for third-party apps on Android 10+. Pretending otherwise would mislead users. |
+| Foreground service per job | `microphone` for recording, `phoneCall` for call detection: the supported way to keep working in the background. |
+| `MANAGE_OWN_CALLS` declared | Android 14+ requires it (or the default dialer role) for the `phoneCall` service type. |
+| Permissions re-checked on each tap | Users can revoke permissions mid-call. |
+| Overlay can start the mic service | A visible overlay window is a background-start exemption on Android 12+. Not yet verified on a device. |
+| Recording stops when the call ends | Avoids silently recording the user's surroundings after the call. |
+| Single `RecordingState` | One source of truth for the screen, timer and overlay ring. |
+| Programmatic UI | No layout XML to maintain; theme and icons are the only resources. |
+| WAV with deferred header | Sizes are unknown until the end, so the header is rewritten via a `FileChannel`. |
 
-## Key Design Decisions
+## 8. Build and CI
 
-### Why a foreground service instead of WorkManager?
-
-WorkManager is not suited for scenarios that need to continuously hold the microphone. Its design goal is "guarantee eventual completion," not "continuous real-time capture." A foreground service is the only legitimate path Android provides for "continuing microphone capture from the background."
-
-### Why does permission ordering matter?
-
-Starting with Android 14, the system checks the runtime permission corresponding to the foreground service type when `startForeground()` is called. If `RECORD_AUDIO` has not been granted, creating a `microphone`-type foreground service throws an exception. Therefore `MainActivity` must confirm the permission is granted before starting the Service.
-
-### Why AudioRecord instead of MediaRecorder?
-
-`AudioRecord` provides raw PCM data, which makes future extensions easier (noise reduction, format conversion, real-time analysis). `MediaRecorder` is simpler but more of a black box. Writing a WAV header takes only a few dozen lines and gives you a fully controllable audio pipeline.
-
-### Data Flow
-
-1. User taps "Start Recording"
-2. `MainActivity` checks/requests `RECORD_AUDIO` (and `POST_NOTIFICATIONS` on Android 13+)
-3. Permission granted → `startForegroundService()`
-4. `RecordingService.onStartCommand()` re-checks `RECORD_AUDIO` and creates the notification channel
-5. `ServiceCompat.startForeground()` is called with `FOREGROUND_SERVICE_TYPE_MICROPHONE`
-6. The service opens the output (MediaStore entry on Android 10+) and calls `WavRecorder.start()`
-7. The recording thread loops `audioRecord.read()` → writes to the file through a `FileChannel`
-8. User taps "Stop Recording" → service receives the stop action → `WavRecorder.stop()` → WAV header finalized → MediaStore entry published → `stopSelf()`
-
-## Branching Model
-
-The project follows a two-branch model:
-
-- `main` — stable, releasable. Never committed to directly.
-- `feature` — cut from `main`, holds all in-progress development.
-
-Workflow: develop on `feature` → open a pull request from `feature` into `main` → review → merge into `main` → sync `feature` back with `main`.
-
-## Branching and Contribution Workflow
-
-1. `main` is the stable branch. It is never committed to directly.
-2. A long-lived `feature` branch is cut from `main` for development.
-3. All changes are made on `feature`.
-4. When work is ready, open a pull request from `feature` into `main`.
-5. The pull request is reviewed, then merged into `main`.
-6. After merge, `feature` is synced with `main` before the next round of work.
-
-## Call detection and overlay
-
+```mermaid
+flowchart LR
+    P[git push or manual dispatch] --> W[GitHub Actions<br/>build-apk.yml]
+    W --> J[JDK 17 + Gradle 9.9.3]
+    J --> B[gradle assembleDebug]
+    B --> AR[(Artifact<br/>sona-audio-recorder-debug)]
+    B --> RL[(Pre-release<br/>app-debug.apk, on push only)]
 ```
-SettingsActivity --switch--> CallMonitorService --OFFHOOK--> OverlayButton --tap--> RecordingService
-                              (phoneCall FGS,                 (WindowManager)        (mic FGS, MIC source)
-                               TelephonyCallback)                    ^
-                                                                     └── RecordingState (ring colour, timer, UI)
-```
-
-- **Limit:** MIC source only. `VOICE_CALL` is unavailable to third-party apps on Android 10+, so the other
-  party is captured only acoustically via speakerphone. Call files are `call_mic_only_*.wav`.
-- `CallMonitorService` re-checks `RECORD_AUDIO`, `READ_PHONE_STATE` and overlay permission before showing
-  the button and again on every tap; missing permission => no button, no recording, a Logcat warning.
-- The microphone service is started from the overlay tap. A visible overlay window is one of the
-  background-start exemptions on Android 12+, which is why this works while the dialer is in front.
-- `RecordingState` is the single source of truth read by the main screen, timer and overlay ring.
