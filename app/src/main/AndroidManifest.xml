@@ -56,7 +56,7 @@
             </intent-filter>
         </activity>
 
-        <!-- ---- Default phone app (dialer role) ------------------------------------------------
+        <!-- Default phone app (dialer role).
              The system only offers Sona as a phone app if it has (1) an activity that handles
              ACTION_DIAL with tel: and (2) an InCallService marked as the in-call UI.
              Being the default phone app gives control of the call screen and audio route, but NOT
