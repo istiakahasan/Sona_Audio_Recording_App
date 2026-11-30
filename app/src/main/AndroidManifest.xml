@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Needed to capture microphone audio with AudioRecord. Must be GRANTED at runtime
+         BEFORE the foreground service calls startForeground() with the microphone type,
+         otherwise Android 14+ throws a SecurityException. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Required to run any foreground service (API 28+). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+
+    <!-- Android 14+ (API 34): each foreground service type needs its own permission. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+    <!-- Android 13+ (API 33): runtime permission to show the persistent recording notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="true" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@android:drawable/ic_btn_speak_now"
+        android:label="Sona Audio Recorder"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AppCompat.DayNight.DarkActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- foregroundServiceType="microphone" tells Android 14+ this service legitimately
+             captures audio in the background, which keeps the process alive and keeps
+             mic access allowed while the app is not visible.
+             exported="false": only our own app may start/stop it. -->
+        <service
+            android:name=".RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+    </application>
+</manifest>

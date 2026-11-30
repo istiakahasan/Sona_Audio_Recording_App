@@ -1,0 +1,129 @@
+package com.sona.audiorecorder
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Foreground service that owns the recording. Running as a foreground service (type microphone)
+ * with a visible notification is what stops Android from killing us when the app is backgrounded.
+ */
+class RecordingService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.sona.audiorecorder.START"
+        const val ACTION_STOP = "com.sona.audiorecorder.STOP"
+        private const val CHANNEL_ID = "recording"
+        private const val NOTIFICATION_ID = 1
+
+        fun start(context: Context) {
+            // startForegroundService: we must call startForeground() within ~5s of this.
+            ContextCompat.startForegroundService(
+                context, Intent(context, RecordingService::class.java).setAction(ACTION_START)
+            )
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, RecordingService::class.java).setAction(ACTION_STOP))
+        }
+    }
+
+    private var recorder: WavRecorder? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopRecording()
+                return START_NOT_STICKY
+            }
+            else -> startRecording()
+        }
+        // START_STICKY: ask the system to recreate the service if it is ever killed.
+        return START_STICKY
+    }
+
+    private fun startRecording() {
+        if (recorder?.isRecording == true) return
+
+        // Android 14+ throws SecurityException if the microphone type is used without
+        // RECORD_AUDIO already granted, so verify first and bail out cleanly.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            stopSelf()
+            return
+        }
+
+        createChannel()
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, buildNotification(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        )
+
+        val dir = getExternalFilesDir(null) ?: filesDir
+        val name = "rec_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".wav"
+        val file = File(dir, name)
+        try {
+            recorder = WavRecorder(file).also { it.start() }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            stopRecording()
+        }
+    }
+
+    private fun stopRecording() {
+        recorder?.stop()
+        recorder = null
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        recorder?.stop() // Make sure the WAV header is finalized even on unexpected teardown.
+        recorder = null
+        super.onDestroy()
+    }
+
+    private fun createChannel() {
+        // minSdk 26 => channels always exist; required for notifications.
+        val channel = NotificationChannel(CHANNEL_ID, "Recording", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, RecordingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Recording audio")
+            .setContentText("Tap to open, or stop below")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(open)
+            .addAction(android.R.drawable.ic_media_pause, "Stop", stop)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+    }
+}
