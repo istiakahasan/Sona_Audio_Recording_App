@@ -44,6 +44,7 @@ class SettingsActivity : AppCompatActivity() {
     private var updatingSwitch = false
     private lateinit var dialerStatus: TextView
     private lateinit var dialerButton: MaterialButton
+    private lateinit var dialerOffButton: MaterialButton
 
     private val roleLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
@@ -147,6 +148,11 @@ class SettingsActivity : AppCompatActivity() {
 
         // Default phone app.
         dialerStatus = label("", onSurface, 15f, bold = true)
+        dialerOffButton = MaterialButton(this, null, M.attr.materialButtonOutlinedStyle).apply {
+            text = "Stop using Sona as phone app"
+            isAllCaps = false
+            setOnClickListener { openDefaultAppsSettings() }
+        }
         dialerButton = MaterialButton(this).apply {
             text = "Make Sona my phone app"
             isAllCaps = false
@@ -173,6 +179,7 @@ class SettingsActivity : AppCompatActivity() {
                         ).apply { setPadding(0, dp(4), 0, dp(8)) }
                     )
                     addView(dialerButton)
+                    addView(dialerOffButton)
                 }
             },
             cardParams()
@@ -185,7 +192,16 @@ class SettingsActivity : AppCompatActivity() {
         permissionRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(
             card(themeColor(M.attr.colorSurfaceVariant)).apply {
-                (getChildAt(0) as LinearLayout).addView(permissionRows)
+                (getChildAt(0) as LinearLayout).apply {
+                    addView(
+                        label(
+                            "You stay in control: every permission can be switched off again with Turn off, " +
+                                "which opens Android's settings. Without a permission, the matching feature stops.",
+                            onSurfaceVariant, 13f
+                        ).apply { setPadding(0, 0, 0, dp(8)) }
+                    )
+                    addView(permissionRows)
+                }
             },
             cardParams()
         )
@@ -233,15 +249,16 @@ class SettingsActivity : AppCompatActivity() {
         val isDefault = DialerRole.isDefault(this)
         dialerStatus.text = if (isDefault) "Sona is your default phone app" else "Sona is not your default phone app"
         dialerButton.visibility = if (isDefault) View.GONE else View.VISIBLE
+        dialerOffButton.visibility = if (isDefault) View.VISIBLE else View.GONE
 
         permissionRows.removeAllViews()
         permissionRows.addView(
-            permissionRow("Microphone", AppPermissions.hasMic(this)) {
+            permissionRow("Microphone", AppPermissions.hasMic(this), manage = ::openAppSettings) {
                 permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         )
         permissionRows.addView(
-            permissionRow("Phone state (detect calls)", AppPermissions.hasPhoneState(this)) {
+            permissionRow("Phone state (detect calls)", AppPermissions.hasPhoneState(this), manage = ::openAppSettings) {
                 permissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
             }
         )
@@ -249,12 +266,12 @@ class SettingsActivity : AppCompatActivity() {
             this, Manifest.permission.CALL_PHONE
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         permissionRows.addView(
-            permissionRow("Make calls (dial pad)", canCall) {
+            permissionRow("Make calls (dial pad)", canCall, manage = ::openAppSettings) {
                 permissionLauncher.launch(Manifest.permission.CALL_PHONE)
             }
         )
         permissionRows.addView(
-            permissionRow("Display over other apps", AppPermissions.canDrawOverlay(this)) {
+            permissionRow("Display over other apps", AppPermissions.canDrawOverlay(this), manage = ::openOverlaySettings) {
                 startActivity(
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
                 )
@@ -262,16 +279,45 @@ class SettingsActivity : AppCompatActivity() {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissionRows.addView(
-                permissionRow("Notifications", AppPermissions.hasNotifications(this)) {
+                permissionRow("Notifications", AppPermissions.hasNotifications(this), manage = ::openAppSettings) {
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             )
         }
     }
 
+    /** App info screen: Permissions -> switch any runtime permission off again. */
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        )
+    }
+
+    /** The "Display over other apps" toggle for this app. */
+    private fun openOverlaySettings() {
+        startActivity(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+        )
+    }
+
+    /** Default apps screen: pick another phone app to stop using Sona as the phone app. */
+    private fun openDefaultAppsSettings() {
+        Toast.makeText(this, "Choose a different Phone app to stop using Sona.", Toast.LENGTH_LONG).show()
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
     // ---- small view helpers -------------------------------------------------------------------
 
-    private fun permissionRow(name: String, granted: Boolean, onGrant: () -> Unit): View =
+    private fun permissionRow(
+        name: String,
+        granted: Boolean,
+        manage: (() -> Unit)? = null,
+        onGrant: () -> Unit
+    ): View =
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -292,6 +338,14 @@ class SettingsActivity : AppCompatActivity() {
                 addView(MaterialButton(context).apply {
                     text = "Grant"
                     setOnClickListener { onGrant() }
+                })
+            } else if (manage != null) {
+                // Android does not let an app revoke its own permission, so this opens the system
+                // screen where the user can switch it off again.
+                addView(MaterialButton(context, null, M.attr.materialButtonOutlinedStyle).apply {
+                    text = "Turn off"
+                    isAllCaps = false
+                    setOnClickListener { manage() }
                 })
             }
         }

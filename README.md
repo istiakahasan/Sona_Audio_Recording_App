@@ -71,6 +71,22 @@ If Sona is the phone app, overlay mode switches itself off, because the call scr
 
 If any of the three permissions is missing, the button does not appear and nothing is recorded. A message is written to Logcat under the tag `SonaCall`.
 
+## Turning permissions off again
+
+Every permission is optional and reversible. In **Settings**, a granted permission shows a **Turn off**
+button. Android does not let an app revoke its own permission, so the button opens the right system screen:
+
+| Item | Where Turn off takes you |
+|---|---|
+| Microphone, Phone state, Make calls, Notifications | App info -> Permissions |
+| Display over other apps | "Display over other apps" toggle for Sona |
+| Default phone app | Default apps -> pick a different Phone app (**Stop using Sona as phone app**) |
+| Call detection | The in-app switch (**Show record button during calls**) |
+
+Without a permission the matching feature simply stops: no microphone means no recording, no phone state or
+overlay permission means no floating button, and so on. The app does not nag or break; it logs a message
+(Logcat tag `SonaCall`) and waits until the permission is granted again.
+
 ## How it works (overview)
 
 ```mermaid
